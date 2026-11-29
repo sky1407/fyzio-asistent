@@ -65,4 +65,20 @@ CREATE TABLE IF NOT EXISTS messages (
 
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS revision int NOT NULL DEFAULT 0;
 
-CREATE INDEX IF NOT EXISTS messages_conversation_idx ON messages (conversation_id, created_at)
+CREATE INDEX IF NOT EXISTS messages_conversation_idx ON messages (conversation_id, created_at);
+
+CREATE TABLE IF NOT EXISTS massages (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  patient_id uuid NOT NULL REFERENCES patients (id) ON DELETE CASCADE,
+  name text NOT NULL CHECK (length(name) BETWEEN 1 AND 100),
+  areas text[] NOT NULL CHECK (
+    cardinality(areas) BETWEEN 1 AND 8
+    AND areas <@ ARRAY['ruky', 'nohy', 'tvar', 'krcna_chrbtica', 'chrbat', 'brucho', 'hrudnik', 'celotelova']::text[]
+  ),
+  pressure int NOT NULL DEFAULT 3 CHECK (pressure BETWEEN 1 AND 5),
+  notes text NOT NULL DEFAULT '' CHECK (length(notes) <= 2000),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS massages_patient_idx ON massages (patient_id, updated_at DESC)

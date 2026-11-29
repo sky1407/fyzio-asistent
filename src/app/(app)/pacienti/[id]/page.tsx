@@ -2,7 +2,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { ACTIVITY_LEVELS, SEXES, WORK_TYPES, ageFromBirthYear, bmi, bmiCategory } from "@/lib/patients/model";
+import { MASSAGE_AREAS, PRESSURE_MAX, pressureLabel } from "@/lib/massages/model";
 import { ConfirmDeleteButton } from "@/components/confirm-delete-button";
+import { listMassages } from "@/lib/server/massages";
 import { getPatient } from "@/lib/server/patients";
 import { listPlans } from "@/lib/server/plans";
 import { deletePatientAction } from "../actions";
@@ -21,6 +23,23 @@ function Stat({ label, value, note }: { label: string; value: string; note?: str
   );
 }
 
+function PressureDots({ pressure }: { pressure: number }) {
+  return (
+    <span className="inline-flex items-center gap-1" aria-label={`Tlak ${pressure} z ${PRESSURE_MAX}, ${pressureLabel(pressure)}`}>
+      {Array.from({ length: PRESSURE_MAX }, (_, index) => (
+        <span
+          key={index}
+          aria-hidden="true"
+          className={`size-2.5 rounded-full ${index < pressure ? "bg-teal-700" : "bg-slate-200"}`}
+        />
+      ))}
+      <span aria-hidden="true" className="ml-1 text-sm text-slate-600">
+        {pressure}/{PRESSURE_MAX} · {pressureLabel(pressure)}
+      </span>
+    </span>
+  );
+}
+
 function TextBlock({ title, text }: { title: string; text: string }) {
   return (
     <section className="card">
@@ -36,7 +55,7 @@ function TextBlock({ title, text }: { title: string; text: string }) {
 
 async function PatientDetail({ params }: { params: PageProps<"/pacienti/[id]">["params"] }) {
   const { id } = await params;
-  const [patient, plans] = await Promise.all([getPatient(id), listPlans(id)]);
+  const [patient, plans, massages] = await Promise.all([getPatient(id), listPlans(id), listMassages(id)]);
   if (!patient) notFound();
 
   const fullName = `${patient.first_name} ${patient.last_name}`;
@@ -94,6 +113,38 @@ async function PatientDetail({ params }: { params: PageProps<"/pacienti/[id]">["
                 >
                   <span className="font-medium">{plan.title}</span>
                   <span className="text-sm text-slate-500">{plan.updated_label}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="card mb-4">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-teal-800">
+            Obľúbené masáže ({massages.length})
+          </h2>
+          <Link href={`/pacienti/${patient.id}/masaze/nova`} className="btn-secondary px-3 py-1.5 text-sm">
+            + Pridať masáž
+          </Link>
+        </div>
+        {massages.length === 0 ? (
+          <p className="text-slate-500">Zatiaľ žiadne. Uložte si oblasti a intenzitu tlaku, ktoré má pacient rád.</p>
+        ) : (
+          <ul className="divide-y divide-slate-100">
+            {massages.map((massage) => (
+              <li key={massage.id}>
+                <Link
+                  href={`/pacienti/${patient.id}/masaze/${massage.id}/upravit`}
+                  className="grid gap-1 py-2.5 hover:text-teal-800 sm:grid-cols-[minmax(8rem,12rem)_1fr_auto] sm:items-center sm:gap-4"
+                >
+                  <span className="font-medium">{massage.name}</span>
+                  <span className="text-slate-700">{massage.areas.map((area) => MASSAGE_AREAS[area]).join(", ")}</span>
+                  <PressureDots pressure={massage.pressure} />
+                  {massage.notes && (
+                    <span className="whitespace-pre-wrap text-sm text-slate-500 sm:col-span-3">{massage.notes}</span>
+                  )}
                 </Link>
               </li>
             ))}
