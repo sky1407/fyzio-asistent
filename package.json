@@ -11,7 +11,9 @@
     "typecheck": "next typegen && tsc --noEmit",
     "db:migrate": "node --env-file=.env.local scripts/migrate.mjs",
     "set-password": "node --env-file=.env.local scripts/set-password.mjs",
-    "claim-data": "node --env-file=.env.local scripts/claim-data.mjs"
+    "claim-data": "node --env-file=.env.local scripts/claim-data.mjs",
+    "db:dump": "node --env-file=.env.local scripts/db-dump.mjs",
+    "db:restore": "node --env-file=.env.local scripts/db-restore.mjs"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.0",

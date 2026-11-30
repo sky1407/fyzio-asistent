@@ -13,7 +13,8 @@ The user interface is in Slovak. Several therapists can use it, each with their 
   - conversation history stored per patient, with deletion;
   - automatic fallback to another Gemini model when one is overloaded or out of quota (HTTP 503/429), and then to Groq (`openai/gpt-oss-120b`) through an OpenAI-compatible client; answers from a fallback provider are labelled in the chat.
 - **Plans**: save any AI answer as a plan, edit it in Markdown with a live preview, print it or save it as PDF.
-- **Exercise library**: manage exercises manually or extract them from a saved plan. Gemini returns structured JSON and the therapist picks which exercises to keep. Duplicates are detected regardless of case, diacritics or parenthesised names. The assistant prefers library exercises in new plans.
+- **Import and export**: patients can be imported from a CSV file (with a preview and per-row errors, duplicates are skipped) and every therapist can export their patients as CSV or all of their data as JSON.
+- **Exercise library**: manage exercises manually, attach a link or upload your own video (MP4, WebM or MOV up to 200 MB, stored privately in Vercel Blob and visible only to its owner), or extract them from a saved plan. Gemini returns structured JSON and the therapist picks which exercises to keep. Duplicates are detected regardless of case, diacritics or parenthesised names. The assistant prefers library exercises in new plans.
 
 ## Privacy by design
 
@@ -52,6 +53,7 @@ npm run dev                    # http://localhost:3000, then create an account a
 | `DATABASE_URL` | Neon Postgres connection string |
 | `REGISTRATION_CODE` | Secret code required to create an account; share it only with invited therapists |
 | `SESSION_SECRET` | Random secret for signing the session cookie (min. 32 characters) |
+| `BLOB_READ_WRITE_TOKEN` | Vercel Blob (private store) token for uploaded exercise videos |
 | `GEMINI_API_KEY` | Google AI Studio API key |
 | `GEMINI_MODEL` | Preferred model, defaults to `gemini-2.5-flash` |
 | `GROQ_API_KEY` | Optional. Groq API key used as a fallback when all Gemini models fail |
@@ -68,6 +70,8 @@ npm run dev                    # http://localhost:3000, then create an account a
 | `npm test` | Unit tests |
 | `npm run db:migrate` | Apply `db/schema.sql` |
 | `npm run set-password -- <e-mail>` | Reset the password of an existing account |
+| `npm run db:dump` | Write a JSON dump of the whole database to `backups/` (contains health data) |
+| `npm run db:restore -- <file>` | Restore a dump into an empty database, see [docs/DATABASE.md](docs/DATABASE.md) |
 | `npm run claim-data -- <e-mail>` | One-off: assign data created before accounts existed to this account and make ownership mandatory |
 
 ## Project structure
