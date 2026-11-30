@@ -1,3 +1,4 @@
+import { InstallAppButton } from "@/components/install-app-button";
 import { LoginForm } from "./login-form";
 
 export default function LoginPage() {
@@ -12,6 +13,7 @@ export default function LoginPage() {
           <p className="mt-1 text-sm text-slate-500">Prihláste sa do svojej ambulancie</p>
         </div>
         <LoginForm />
+        <InstallAppButton className="mt-6" />
       </div>
     </main>
   );
