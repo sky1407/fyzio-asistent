@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { InstallAppButton } from "@/components/install-app-button";
 import { LoginForm } from "./login-form";
 
@@ -13,6 +14,12 @@ export default function LoginPage() {
           <p className="mt-1 text-sm text-slate-500">Prihláste sa do svojej ambulancie</p>
         </div>
         <LoginForm />
+        <p className="mt-6 text-center text-sm text-slate-600">
+          Nemáte účet?{" "}
+          <Link href="/registracia" className="font-medium text-teal-800 hover:underline">
+            Zaregistrujte sa
+          </Link>
+        </p>
         <InstallAppButton className="mt-6" />
       </div>
     </main>

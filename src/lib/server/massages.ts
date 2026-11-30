@@ -23,53 +23,55 @@ function areUuids(...values: string[]): boolean {
 }
 
 export async function listMassages(patientId: string): Promise<Massage[]> {
-  await requireSession();
+  const userId = await requireSession();
   if (!areUuids(patientId)) return [];
   const rows = await getSql().query(
-    `SELECT ${COLUMNS} FROM massages WHERE patient_id = $1 ORDER BY updated_at DESC LIMIT 100`,
-    [patientId],
+    `SELECT ${COLUMNS} FROM massages
+     WHERE patient_id = $1 AND patient_id IN (SELECT id FROM patients WHERE user_id = $2)
+     ORDER BY updated_at DESC LIMIT 100`,
+    [patientId, userId],
   );
   return z.array(MassageSchema).parse(rows);
 }
 
 export async function getMassage(patientId: string, massageId: string): Promise<Massage | null> {
-  await requireSession();
+  const userId = await requireSession();
   if (!areUuids(patientId, massageId)) return null;
-  const rows = await getSql().query(`SELECT ${COLUMNS} FROM massages WHERE id = $1 AND patient_id = $2`, [
-    massageId,
-    patientId,
-  ]);
+  const rows = await getSql().query(
+    `SELECT ${COLUMNS} FROM massages WHERE id = $1 AND patient_id = $2 AND patient_id IN (SELECT id FROM patients WHERE user_id = $3)`,
+    [massageId, patientId, userId],
+  );
   return z.array(MassageSchema).parse(rows)[0] ?? null;
 }
 
 export async function createMassage(patientId: string, input: MassageInput): Promise<string | null> {
-  await requireSession();
+  const userId = await requireSession();
   if (!areUuids(patientId)) return null;
   const rows = await getSql().query(
     `INSERT INTO massages (patient_id, name, areas, pressure, notes)
-     SELECT id, $2, $3::text[], $4, $5 FROM patients WHERE id = $1 RETURNING id`,
-    [patientId, input.name, input.areas, input.pressure, input.notes],
+     SELECT id, $2, $3::text[], $4, $5 FROM patients WHERE id = $1 AND user_id = $6 RETURNING id`,
+    [patientId, input.name, input.areas, input.pressure, input.notes, userId],
   );
   return IdRows.parse(rows)[0]?.id ?? null;
 }
 
 export async function updateMassage(patientId: string, massageId: string, input: MassageInput): Promise<boolean> {
-  await requireSession();
+  const userId = await requireSession();
   if (!areUuids(patientId, massageId)) return false;
   const rows = await getSql().query(
     `UPDATE massages SET name = $3, areas = $4::text[], pressure = $5, notes = $6, updated_at = now()
-     WHERE id = $1 AND patient_id = $2 RETURNING id`,
-    [massageId, patientId, input.name, input.areas, input.pressure, input.notes],
+     WHERE id = $1 AND patient_id = $2 AND patient_id IN (SELECT id FROM patients WHERE user_id = $7) RETURNING id`,
+    [massageId, patientId, input.name, input.areas, input.pressure, input.notes, userId],
   );
   return IdRows.parse(rows).length === 1;
 }
 
 export async function deleteMassage(patientId: string, massageId: string): Promise<boolean> {
-  await requireSession();
+  const userId = await requireSession();
   if (!areUuids(patientId, massageId)) return false;
-  const rows = await getSql().query("DELETE FROM massages WHERE id = $1 AND patient_id = $2 RETURNING id", [
-    massageId,
-    patientId,
-  ]);
+  const rows = await getSql().query(
+    `DELETE FROM massages WHERE id = $1 AND patient_id = $2 AND patient_id IN (SELECT id FROM patients WHERE user_id = $3) RETURNING id`,
+    [massageId, patientId, userId],
+  );
   return IdRows.parse(rows).length === 1;
 }

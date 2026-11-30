@@ -18,51 +18,55 @@ function areUuids(...values: string[]): boolean {
 }
 
 export async function listPlans(patientId: string): Promise<PlanSummary[]> {
-  await requireSession();
+  const userId = await requireSession();
   if (!areUuids(patientId)) return [];
   const rows = await getSql().query(
-    `SELECT id, title, ${UPDATED_LABEL} FROM plans WHERE patient_id = $1 ORDER BY updated_at DESC LIMIT 200`,
-    [patientId],
+    `SELECT id, title, ${UPDATED_LABEL} FROM plans
+     WHERE patient_id = $1 AND patient_id IN (SELECT id FROM patients WHERE user_id = $2)
+     ORDER BY updated_at DESC LIMIT 200`,
+    [patientId, userId],
   );
   return z.array(PlanSummarySchema).parse(rows);
 }
 
 export async function getPlan(patientId: string, planId: string): Promise<Plan | null> {
-  await requireSession();
+  const userId = await requireSession();
   if (!areUuids(patientId, planId)) return null;
   const rows = await getSql().query(
-    `SELECT id, patient_id, title, content, ${UPDATED_LABEL} FROM plans WHERE id = $1 AND patient_id = $2`,
-    [planId, patientId],
+    `SELECT id, patient_id, title, content, ${UPDATED_LABEL} FROM plans
+     WHERE id = $1 AND patient_id = $2 AND patient_id IN (SELECT id FROM patients WHERE user_id = $3)`,
+    [planId, patientId, userId],
   );
   return z.array(PlanSchema).parse(rows)[0] ?? null;
 }
 
 export async function createPlan(patientId: string, input: PlanInput): Promise<string | null> {
-  await requireSession();
+  const userId = await requireSession();
   if (!areUuids(patientId)) return null;
   const rows = await getSql().query(
-    "INSERT INTO plans (patient_id, title, content) SELECT id, $2, $3 FROM patients WHERE id = $1 RETURNING id",
-    [patientId, input.title, input.content],
+    "INSERT INTO plans (patient_id, title, content) SELECT id, $2, $3 FROM patients WHERE id = $1 AND user_id = $4 RETURNING id",
+    [patientId, input.title, input.content, userId],
   );
   return IdRows.parse(rows)[0]?.id ?? null;
 }
 
 export async function updatePlan(patientId: string, planId: string, input: PlanInput): Promise<boolean> {
-  await requireSession();
+  const userId = await requireSession();
   if (!areUuids(patientId, planId)) return false;
   const rows = await getSql().query(
-    "UPDATE plans SET title = $3, content = $4, updated_at = now() WHERE id = $1 AND patient_id = $2 RETURNING id",
-    [planId, patientId, input.title, input.content],
+    `UPDATE plans SET title = $3, content = $4, updated_at = now()
+     WHERE id = $1 AND patient_id = $2 AND patient_id IN (SELECT id FROM patients WHERE user_id = $5) RETURNING id`,
+    [planId, patientId, input.title, input.content, userId],
   );
   return IdRows.parse(rows).length === 1;
 }
 
 export async function deletePlan(patientId: string, planId: string): Promise<boolean> {
-  await requireSession();
+  const userId = await requireSession();
   if (!areUuids(patientId, planId)) return false;
-  const rows = await getSql().query("DELETE FROM plans WHERE id = $1 AND patient_id = $2 RETURNING id", [
-    planId,
-    patientId,
-  ]);
+  const rows = await getSql().query(
+    `DELETE FROM plans WHERE id = $1 AND patient_id = $2 AND patient_id IN (SELECT id FROM patients WHERE user_id = $3) RETURNING id`,
+    [planId, patientId, userId],
+  );
   return IdRows.parse(rows).length === 1;
 }

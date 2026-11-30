@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE, isValidSessionToken } from "@/lib/server/session-token";
 
 const LOGIN_PATH = "/prihlasenie";
+const PUBLIC_PATHS = new Set([LOGIN_PATH, "/registracia"]);
 
 export function proxy(request: NextRequest) {
   let authenticated = false;
@@ -11,14 +12,14 @@ export function proxy(request: NextRequest) {
     authenticated = false;
   }
 
-  const onLoginPage = request.nextUrl.pathname === LOGIN_PATH;
+  const onPublicPage = PUBLIC_PATHS.has(request.nextUrl.pathname);
   if (!authenticated && request.nextUrl.pathname.startsWith("/api/")) {
     return Response.json({ error: "Nie ste prihlásená." }, { status: 401 });
   }
-  if (!authenticated && !onLoginPage) {
+  if (!authenticated && !onPublicPage) {
     return NextResponse.redirect(new URL(LOGIN_PATH, request.url));
   }
-  if (authenticated && onLoginPage) {
+  if (authenticated && onPublicPage) {
     return NextResponse.redirect(new URL("/", request.url));
   }
   return NextResponse.next();

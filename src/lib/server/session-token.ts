@@ -1,4 +1,4 @@
-import { createHmac, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 
 export const SESSION_COOKIE = "fa_session";
 export const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7;
@@ -21,26 +21,38 @@ function safeEqual(a: string, b: string): boolean {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
-export function createSessionToken(now: number = Date.now()): string {
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+export function createSessionToken(userId: string, now: number = Date.now()): string {
+  if (!UUID_PATTERN.test(userId)) throw new Error("Invalid user id");
   const expiresAt = String(Math.floor(now / 1000) + SESSION_TTL_SECONDS);
-  return `${expiresAt}.${sign(expiresAt)}`;
+  return `${userId}.${expiresAt}.${sign(`${userId}.${expiresAt}`)}`;
+}
+
+export function readSessionUserId(token: string | undefined, now?: number): string | null {
+  if (!token) return null;
+  const parts = token.split(".");
+  if (parts.length !== 3) return null;
+  const [userId, expiresAt, signature] = parts;
+  if (!UUID_PATTERN.test(userId) || !/^\d{1,12}$/.test(expiresAt)) return null;
+  if (!safeEqual(signature, sign(`${userId}.${expiresAt}`))) return null;
+  return Number(expiresAt) > Math.floor((now ?? Date.now()) / 1000) ? userId : null;
 }
 
 export function isValidSessionToken(token: string | undefined, now?: number): boolean {
-  if (!token) return false;
-  const parts = token.split(".");
-  if (parts.length !== 2) return false;
-  const [expiresAt, signature] = parts;
-  if (!/^\d{1,12}$/.test(expiresAt)) return false;
-  if (!safeEqual(signature, sign(expiresAt))) return false;
-  return Number(expiresAt) > Math.floor((now ?? Date.now()) / 1000);
+  return readSessionUserId(token, now) !== null;
 }
 
-export function verifyPassword(password: string, stored: string | undefined = process.env.APP_PASSWORD_HASH): boolean {
-  if (!stored) throw new Error("APP_PASSWORD_HASH is not set");
+export function hashPassword(password: string): string {
+  const salt = randomBytes(16);
+  return `scrypt:${salt.toString("hex")}:${scryptSync(password, salt, 64).toString("hex")}`;
+}
+
+export function verifyPassword(password: string, stored: string): boolean {
+  if (!stored) throw new Error("Password hash is missing");
   const [algorithm, saltHex, hashHex] = stored.split(":");
   if (algorithm !== "scrypt" || !saltHex || !hashHex) {
-    throw new Error("APP_PASSWORD_HASH has an invalid format");
+    throw new Error("Password hash has an invalid format");
   }
   const expected = Buffer.from(hashHex, "hex");
   const actual = scryptSync(password, Buffer.from(saltHex, "hex"), expected.length);

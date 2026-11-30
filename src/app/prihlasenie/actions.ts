@@ -1,22 +1,21 @@
 "use server";
 
+import { createHash, timingSafeEqual } from "node:crypto";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import * as z from "zod";
 import { LOGIN_PATH, endSession, startSession } from "@/lib/server/auth";
-import { verifyPassword } from "@/lib/server/session-token";
+import { authenticate, createUser } from "@/lib/server/users";
+import { LoginSchema, RegisterSchema, firstIssue } from "@/lib/users/model";
 
-export type LoginState = { error: string } | undefined;
+export type FormState = { error: string; email?: string; name?: string } | undefined;
 
 const MAX_ATTEMPTS = 5;
 const WINDOW_MS = 15 * 60 * 1000;
 const attempts = new Map<string, { count: number; resetAt: number }>();
 
-const LoginSchema = z.object({ password: z.string().min(1).max(200) });
-
 function registerFailure(key: string, now: number): void {
   if (attempts.size > 1000) {
-    for (const [ip, entry] of attempts) if (entry.resetAt <= now) attempts.delete(ip);
+    for (const [entryKey, entry] of attempts) if (entry.resetAt <= now) attempts.delete(entryKey);
   }
   const entry = attempts.get(key);
   if (!entry || entry.resetAt <= now) {
@@ -26,28 +25,79 @@ function registerFailure(key: string, now: number): void {
   }
 }
 
-export async function login(_previous: LoginState, formData: FormData): Promise<LoginState> {
-  const parsed = LoginSchema.safeParse({ password: formData.get("password") });
-  if (!parsed.success) return { error: "Zadajte heslo." };
-
+async function attemptKey(scope: "login" | "register"): Promise<string> {
   const requestHeaders = await headers();
-  const key = requestHeaders.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-  const now = Date.now();
+  const ip = requestHeaders.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+  return `${scope}:${ip}`;
+}
+
+function isBlocked(key: string, now: number): boolean {
   const entry = attempts.get(key);
-  if (entry && entry.resetAt > now && entry.count >= MAX_ATTEMPTS) {
-    return { error: "Príliš veľa nesprávnych pokusov. Skúste to znova o 15 minút." };
-  }
+  return entry !== undefined && entry.resetAt > now && entry.count >= MAX_ATTEMPTS;
+}
+
+function codeMatches(code: string): boolean {
+  const expected = process.env.REGISTRATION_CODE;
+  if (!expected) throw new Error("REGISTRATION_CODE is not set");
+  const digest = (value: string) => createHash("sha256").update(value).digest();
+  return timingSafeEqual(digest(code), digest(expected));
+}
+
+const TOO_MANY = "Príliš veľa nesprávnych pokusov. Skúste to znova o 15 minút.";
+
+export async function login(_previous: FormState, formData: FormData): Promise<FormState> {
+  const email = String(formData.get("email") ?? "").slice(0, 254);
+  const parsed = LoginSchema.safeParse({ email, password: formData.get("password") });
+  if (!parsed.success) return { error: firstIssue(parsed.error), email };
+
+  const key = await attemptKey("login");
+  const now = Date.now();
+  if (isBlocked(key, now)) return { error: TOO_MANY, email };
 
   try {
-    if (!verifyPassword(parsed.data.password)) {
+    const userId = await authenticate(parsed.data.email, parsed.data.password);
+    if (!userId) {
       registerFailure(key, now);
-      return { error: "Nesprávne heslo." };
+      return { error: "Nesprávny e-mail alebo heslo.", email };
     }
     attempts.delete(key);
-    await startSession();
+    await startSession(userId);
   } catch (error) {
     console.error("Login failed:", error);
-    return { error: "Prihlásenie nie je nastavené. Spustite príkaz npm run set-password." };
+    return { error: "Prihlásenie sa nepodarilo. Skúste to znova neskôr.", email };
+  }
+  redirect("/");
+}
+
+export async function register(_previous: FormState, formData: FormData): Promise<FormState> {
+  const kept = {
+    name: String(formData.get("name") ?? "").slice(0, 100),
+    email: String(formData.get("email") ?? "").slice(0, 254),
+  };
+  const parsed = RegisterSchema.safeParse({
+    ...kept,
+    password: formData.get("password"),
+    passwordConfirm: formData.get("passwordConfirm"),
+    code: formData.get("code"),
+  });
+  if (!parsed.success) return { error: firstIssue(parsed.error), ...kept };
+
+  const key = await attemptKey("register");
+  const now = Date.now();
+  if (isBlocked(key, now)) return { error: TOO_MANY, ...kept };
+
+  try {
+    if (!codeMatches(parsed.data.code)) {
+      registerFailure(key, now);
+      return { error: "Nesprávny registračný kód.", ...kept };
+    }
+    const result = await createUser(parsed.data);
+    if (result.status === "email_taken") return { error: "Účet s týmto e-mailom už existuje.", ...kept };
+    attempts.delete(key);
+    await startSession(result.id);
+  } catch (error) {
+    console.error("Registration failed:", error);
+    return { error: "Registrácia sa nepodarila. Skúste to znova neskôr.", ...kept };
   }
   redirect("/");
 }

@@ -3,13 +3,13 @@ import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
-import { SESSION_COOKIE, SESSION_TTL_SECONDS, createSessionToken, isValidSessionToken } from "./session-token";
+import { SESSION_COOKIE, SESSION_TTL_SECONDS, createSessionToken, readSessionUserId } from "./session-token";
 
 export const LOGIN_PATH = "/prihlasenie";
 
-export async function startSession(): Promise<void> {
+export async function startSession(userId: string): Promise<void> {
   const cookieStore = await cookies();
-  cookieStore.set(SESSION_COOKIE, createSessionToken(), {
+  cookieStore.set(SESSION_COOKIE, createSessionToken(userId), {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
@@ -23,17 +23,23 @@ export async function endSession(): Promise<void> {
   cookieStore.delete(SESSION_COOKIE);
 }
 
-export const hasSession = cache(async (): Promise<boolean> => {
+export const getSessionUserId = cache(async (): Promise<string | null> => {
   await connection();
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   try {
-    return isValidSessionToken(token);
+    return readSessionUserId(token);
   } catch (error) {
     console.error("Session verification failed:", error);
-    return false;
+    return null;
   }
 });
 
-export async function requireSession(): Promise<void> {
-  if (!(await hasSession())) redirect(LOGIN_PATH);
+export async function hasSession(): Promise<boolean> {
+  return (await getSessionUserId()) !== null;
+}
+
+export async function requireSession(): Promise<string> {
+  const userId = await getSessionUserId();
+  if (!userId) redirect(LOGIN_PATH);
+  return userId;
 }

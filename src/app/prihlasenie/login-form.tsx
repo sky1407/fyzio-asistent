@@ -9,10 +9,29 @@ export function LoginForm() {
 
   return (
     <form action={action} className="flex flex-col gap-4">
+      <label htmlFor="email" className="text-sm font-medium text-slate-700">
+        E-mail
+      </label>
+      <input
+        id="email"
+        name="email"
+        type="email"
+        defaultValue={state?.email}
+        key={state?.email ?? ""}
+        autoComplete="email"
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
+        required
+        autoFocus
+        className="-mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-600/30"
+        aria-invalid={state ? true : undefined}
+        aria-describedby={state ? "login-error" : undefined}
+      />
       <label htmlFor="password" className="text-sm font-medium text-slate-700">
         Heslo
       </label>
-      <div className="relative">
+      <div className="relative -mt-2">
         <input
           id="password"
           name="password"
@@ -22,7 +41,6 @@ export function LoginForm() {
           autoCorrect="off"
           spellCheck={false}
           required
-          autoFocus
           className="w-full rounded-xl border border-slate-300 bg-white py-3 pr-24 pl-4 text-base outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-600/30"
           aria-invalid={state ? true : undefined}
           aria-describedby={state ? "login-error" : undefined}

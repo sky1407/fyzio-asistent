@@ -31,8 +31,6 @@ CREATE TABLE IF NOT EXISTS exercises (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS exercises_name_uq ON exercises (lower(name));
-
 CREATE TABLE IF NOT EXISTS plans (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   patient_id uuid NOT NULL REFERENCES patients (id) ON DELETE CASCADE,
@@ -81,4 +79,28 @@ CREATE TABLE IF NOT EXISTS massages (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE INDEX IF NOT EXISTS massages_patient_idx ON massages (patient_id, updated_at DESC)
+CREATE INDEX IF NOT EXISTS massages_patient_idx ON massages (patient_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS users (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  email text NOT NULL CHECK (length(email) BETWEEN 3 AND 254),
+  name text NOT NULL CHECK (length(name) BETWEEN 1 AND 100),
+  password_hash text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS users_email_uq ON users (lower(email));
+
+ALTER TABLE patients ADD COLUMN IF NOT EXISTS user_id uuid REFERENCES users (id) ON DELETE CASCADE;
+
+ALTER TABLE exercises ADD COLUMN IF NOT EXISTS user_id uuid REFERENCES users (id) ON DELETE CASCADE;
+
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS user_id uuid REFERENCES users (id) ON DELETE CASCADE;
+
+CREATE INDEX IF NOT EXISTS patients_user_idx ON patients (user_id, last_name, first_name);
+
+CREATE INDEX IF NOT EXISTS conversations_user_idx ON conversations (user_id, patient_id, updated_at DESC);
+
+DROP INDEX IF EXISTS exercises_name_uq;
+
+CREATE UNIQUE INDEX IF NOT EXISTS exercises_user_name_uq ON exercises (user_id, lower(name));

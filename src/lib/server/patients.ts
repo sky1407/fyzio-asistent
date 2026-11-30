@@ -20,59 +20,63 @@ function escapeLike(value: string): string {
 }
 
 export async function listPatients(search: string): Promise<Patient[]> {
-  await requireSession();
+  const userId = await requireSession();
   const sql = getSql();
   const term = search.trim().slice(0, 100);
   if (!term) {
     return PatientRows.parse(
-      await sql.query(`SELECT id, ${COLUMNS} FROM patients ORDER BY last_name, first_name LIMIT 500`),
+      await sql.query(
+        `SELECT id, ${COLUMNS} FROM patients WHERE user_id = $1 ORDER BY last_name, first_name LIMIT 500`,
+        [userId],
+      ),
     );
   }
   return PatientRows.parse(
     await sql.query(
       `SELECT id, ${COLUMNS} FROM patients
-       WHERE unaccent(first_name || ' ' || last_name || ' ' || occupation || ' ' || diagnoses) ILIKE unaccent($1)
+       WHERE user_id = $2
+         AND unaccent(first_name || ' ' || last_name || ' ' || occupation || ' ' || diagnoses) ILIKE unaccent($1)
        ORDER BY last_name, first_name LIMIT 500`,
-      [`%${escapeLike(term)}%`],
+      [`%${escapeLike(term)}%`, userId],
     ),
   );
 }
 
 export async function getPatient(id: string): Promise<Patient | null> {
-  await requireSession();
+  const userId = await requireSession();
   if (!isUuid(id)) return null;
-  const rows = PatientRows.parse(await getSql().query(`SELECT id, ${COLUMNS} FROM patients WHERE id = $1`, [id]));
+  const rows = PatientRows.parse(await getSql().query(`SELECT id, ${COLUMNS} FROM patients WHERE id = $1 AND user_id = $2`, [id, userId]));
   return rows[0] ?? null;
 }
 
 export async function createPatient(input: PatientInput): Promise<string> {
-  await requireSession();
-  const placeholders = PATIENT_FIELDS.map((_, index) => `$${index + 1}`).join(", ");
+  const userId = await requireSession();
+  const placeholders = PATIENT_FIELDS.map((_, index) => `$${index + 2}`).join(", ");
   const rows = IdRows.parse(
     await getSql().query(
-      `INSERT INTO patients (${PATIENT_FIELDS.join(", ")}) VALUES (${placeholders}) RETURNING id`,
-      PATIENT_FIELDS.map((field) => input[field]),
+      `INSERT INTO patients (user_id, ${PATIENT_FIELDS.join(", ")}) VALUES ($1, ${placeholders}) RETURNING id`,
+      [userId, ...PATIENT_FIELDS.map((field) => input[field])],
     ),
   );
   return rows[0].id;
 }
 
 export async function updatePatient(id: string, input: PatientInput): Promise<boolean> {
-  await requireSession();
+  const userId = await requireSession();
   if (!isUuid(id)) return false;
-  const assignments = PATIENT_FIELDS.map((field, index) => `${field} = $${index + 2}`).join(", ");
+  const assignments = PATIENT_FIELDS.map((field, index) => `${field} = $${index + 3}`).join(", ");
   const rows = IdRows.parse(
-    await getSql().query(`UPDATE patients SET ${assignments}, updated_at = now() WHERE id = $1 RETURNING id`, [
-      id,
-      ...PATIENT_FIELDS.map((field) => input[field]),
-    ]),
+    await getSql().query(
+      `UPDATE patients SET ${assignments}, updated_at = now() WHERE id = $1 AND user_id = $2 RETURNING id`,
+      [id, userId, ...PATIENT_FIELDS.map((field) => input[field])],
+    ),
   );
   return rows.length === 1;
 }
 
 export async function deletePatient(id: string): Promise<boolean> {
-  await requireSession();
+  const userId = await requireSession();
   if (!isUuid(id)) return false;
-  const rows = IdRows.parse(await getSql().query("DELETE FROM patients WHERE id = $1 RETURNING id", [id]));
+  const rows = IdRows.parse(await getSql().query("DELETE FROM patients WHERE id = $1 AND user_id = $2 RETURNING id", [id, userId]));
   return rows.length === 1;
 }
