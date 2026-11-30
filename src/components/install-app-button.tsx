@@ -22,12 +22,9 @@ const subscribeNothing = () => () => {};
 export function InstallAppButton({ className = "", label = "Inštalovať aplikáciu" }: { className?: string; label?: string }) {
   const [promptEvent, setPromptEvent] = useState<BeforeInstallPromptEvent | null>(null);
   const [installed, setInstalled] = useState(false);
-  const [showIosHint, setShowIosHint] = useState(false);
-  const iosCandidate = useSyncExternalStore(
-    subscribeNothing,
-    () => isIos() && !isStandalone(),
-    () => false,
-  );
+  const [showHint, setShowHint] = useState(false);
+  const standalone = useSyncExternalStore(subscribeNothing, isStandalone, () => true);
+  const ios = useSyncExternalStore(subscribeNothing, isIos, () => false);
 
   useEffect(() => {
     const onPrompt = (event: Event) => {
@@ -46,11 +43,11 @@ export function InstallAppButton({ className = "", label = "Inštalovať apliká
     };
   }, []);
 
-  if (installed || (!promptEvent && !iosCandidate)) return null;
+  if (installed || standalone) return null;
 
   const install = async () => {
     if (!promptEvent) {
-      setShowIosHint((value) => !value);
+      setShowHint((value) => !value);
       return;
     }
     setPromptEvent(null);
@@ -72,9 +69,18 @@ export function InstallAppButton({ className = "", label = "Inštalovať apliká
       >
         {label}
       </button>
-      {showIosHint && (
+      {showHint && (
         <p className="absolute right-0 top-full z-20 mt-2 w-64 rounded-lg bg-white p-3 text-sm text-slate-600 shadow-lg ring-1 ring-slate-200">
-          V Safari ťuknite na ikonu Zdieľať a zvoľte <strong>Pridať na plochu</strong>.
+          {ios ? (
+            <>
+              V Safari ťuknite na ikonu Zdieľať a zvoľte <strong>Pridať na plochu</strong>.
+            </>
+          ) : (
+            <>
+              Otvorte menu prehliadača (⋮ alebo ☰) a zvoľte <strong>Pridať na plochu</strong>, prípadne{" "}
+              <strong>Pridať stránku do → Domovská obrazovka</strong>.
+            </>
+          )}
         </p>
       )}
     </div>
