@@ -4,6 +4,16 @@ An internal web app for a physiotherapist and fitness trainer. It keeps patient 
 
 The user interface is in Slovak. Several therapists can use it, each with their own account and their own patients, exercises and conversations; patients do not have access.
 
+## Live demo
+
+[fyzio-asistent.vercel.app](https://fyzio-asistent.vercel.app) – sign in with the shared demo account:
+
+| E-mail | Password |
+| --- | --- |
+| `demo@example.com` | `demo-fyzio-2026` |
+
+The demo account contains only fictional patients. Please do not enter real personal data. The AI assistant runs on a free Gemini quota, so it may be temporarily unavailable.
+
 ## Features
 
 - **Accounts**: registration with an invite code (`REGISTRATION_CODE`), login with e-mail and password. Every query is scoped to the signed-in user, so therapists never see each other's data.
