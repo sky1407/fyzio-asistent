@@ -1,9 +1,9 @@
 "use server";
 
-import { createHash, timingSafeEqual } from "node:crypto";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { LOGIN_PATH, endSession, startSession } from "@/lib/server/auth";
+import { registrationCodeMatches } from "@/lib/server/registration-code";
 import { authenticate, createUser } from "@/lib/server/users";
 import { LoginSchema, RegisterSchema, firstIssue } from "@/lib/users/model";
 
@@ -34,13 +34,6 @@ async function attemptKey(scope: "login" | "register"): Promise<string> {
 function isBlocked(key: string, now: number): boolean {
   const entry = attempts.get(key);
   return entry !== undefined && entry.resetAt > now && entry.count >= MAX_ATTEMPTS;
-}
-
-function codeMatches(code: string): boolean {
-  const expected = process.env.REGISTRATION_CODE;
-  if (!expected) throw new Error("REGISTRATION_CODE is not set");
-  const digest = (value: string) => createHash("sha256").update(value).digest();
-  return timingSafeEqual(digest(code), digest(expected));
 }
 
 const TOO_MANY = "Príliš veľa nesprávnych pokusov. Skúste to znova o 15 minút.";
@@ -87,7 +80,7 @@ export async function register(_previous: FormState, formData: FormData): Promis
   if (isBlocked(key, now)) return { error: TOO_MANY, ...kept };
 
   try {
-    if (!codeMatches(parsed.data.code)) {
+    if (!registrationCodeMatches(parsed.data.code, process.env.REGISTRATION_CODE)) {
       registerFailure(key, now);
       return { error: "Nesprávny registračný kód.", ...kept };
     }

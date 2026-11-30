@@ -1,15 +1,17 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { register } from "@/app/prihlasenie/actions";
 import { PASSWORD_MIN_LENGTH } from "@/lib/users/model";
 
-const INPUT =
-  "-mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-600/30";
+const FIELD =
+  "w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-600/30";
+const INPUT = `-mt-2 ${FIELD}`;
 const LABEL = "text-sm font-medium text-slate-700";
 
 export function RegisterForm() {
   const [state, action, pending] = useActionState(register, undefined);
+  const [visible, setVisible] = useState(false);
   const describedBy = state ? "register-error" : undefined;
 
   return (
@@ -51,16 +53,30 @@ export function RegisterForm() {
       <label htmlFor="password" className={LABEL}>
         Heslo (aspoň {PASSWORD_MIN_LENGTH} znakov)
       </label>
-      <input
-        id="password"
-        name="password"
-        type="password"
-        autoComplete="new-password"
-        required
-        minLength={PASSWORD_MIN_LENGTH}
-        maxLength={200}
-        className={INPUT}
-      />
+      <div className="relative -mt-2">
+        <input
+          id="password"
+          name="password"
+          type={visible ? "text" : "password"}
+          autoComplete="new-password"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          required
+          minLength={PASSWORD_MIN_LENGTH}
+          maxLength={200}
+          className={`${FIELD} pr-24`}
+        />
+        <button
+          type="button"
+          onClick={() => setVisible((current) => !current)}
+          aria-pressed={visible}
+          aria-controls="password passwordConfirm"
+          className="absolute inset-y-1.5 right-1.5 rounded-lg px-3 text-sm font-medium text-teal-800 hover:bg-teal-50"
+        >
+          {visible ? "Skryť" : "Zobraziť"}
+        </button>
+      </div>
 
       <label htmlFor="passwordConfirm" className={LABEL}>
         Zopakujte heslo
@@ -68,8 +84,11 @@ export function RegisterForm() {
       <input
         id="passwordConfirm"
         name="passwordConfirm"
-        type="password"
+        type={visible ? "text" : "password"}
         autoComplete="new-password"
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
         required
         minLength={PASSWORD_MIN_LENGTH}
         maxLength={200}
