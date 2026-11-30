@@ -7,9 +7,10 @@ import { getSql } from "./db";
 
 export type SaveExerciseResult = { status: "ok"; id: string } | { status: "duplicate" } | { status: "not_found" };
 
-const COLUMNS = `id, ${EXERCISE_FIELDS.join(", ")}`;
+const COLUMNS = `id, ${EXERCISE_FIELDS.join(", ")}, video_pathname IS NOT NULL AS has_video`;
 const ExerciseRows = z.array(ExerciseSchema);
 const IdRows = z.array(z.object({ id: z.uuid() }));
+const VideoRows = z.array(z.object({ video_pathname: z.string().nullable() }));
 
 function isUuid(value: string): boolean {
   return z.uuid().safeParse(value).success;
@@ -122,11 +123,37 @@ export async function addExercises(candidates: ExerciseInput[]): Promise<number>
   return IdRows.parse(rows).length;
 }
 
-export async function deleteExercise(id: string): Promise<boolean> {
+export async function deleteExercise(id: string): Promise<{ deleted: boolean; videoPathname: string | null }> {
   const userId = await requireSession();
-  if (!isUuid(id)) return false;
-  return (
-    IdRows.parse(await getSql().query("DELETE FROM exercises WHERE id = $1 AND user_id = $2 RETURNING id", [id, userId]))
-      .length === 1
+  if (!isUuid(id)) return { deleted: false, videoPathname: null };
+  const rows = VideoRows.parse(
+    await getSql().query("DELETE FROM exercises WHERE id = $1 AND user_id = $2 RETURNING video_pathname", [id, userId]),
   );
+  return { deleted: rows.length === 1, videoPathname: rows[0]?.video_pathname ?? null };
+}
+
+export async function getExerciseVideoPath(id: string): Promise<string | null> {
+  const userId = await requireSession();
+  if (!isUuid(id)) return null;
+  const rows = VideoRows.parse(
+    await getSql().query("SELECT video_pathname FROM exercises WHERE id = $1 AND user_id = $2", [id, userId]),
+  );
+  return rows[0]?.video_pathname ?? null;
+}
+
+export type SetVideoResult = { status: "ok"; previous: string | null } | { status: "not_found" };
+
+export async function setExerciseVideo(id: string, pathname: string | null): Promise<SetVideoResult> {
+  const userId = await requireSession();
+  if (!isUuid(id)) return { status: "not_found" };
+  const rows = VideoRows.parse(
+    await getSql().query(
+      `UPDATE exercises e SET video_pathname = $3, updated_at = now()
+       FROM (SELECT id, video_pathname FROM exercises WHERE id = $1 AND user_id = $2 FOR UPDATE) old
+       WHERE e.id = old.id
+       RETURNING old.video_pathname`,
+      [id, userId, pathname],
+    ),
+  );
+  return rows.length === 1 ? { status: "ok", previous: rows[0].video_pathname } : { status: "not_found" };
 }

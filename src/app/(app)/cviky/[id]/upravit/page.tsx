@@ -1,12 +1,15 @@
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { ConfirmDeleteButton } from "@/components/confirm-delete-button";
+import { requireSession } from "@/lib/server/auth";
 import { getExercise } from "@/lib/server/exercises";
 import { deleteExerciseAction, updateExerciseAction } from "../../actions";
 import { ExerciseForm } from "../../exercise-form";
+import { VideoUploader } from "../../video-uploader";
 
 async function EditExercise({ params }: { params: PageProps<"/cviky/[id]/upravit">["params"] }) {
   const { id } = await params;
+  const userId = await requireSession();
   const exercise = await getExercise(id);
   if (!exercise) notFound();
 
@@ -20,6 +23,7 @@ async function EditExercise({ params }: { params: PageProps<"/cviky/[id]/upravit
         />
       </div>
       <ExerciseForm action={updateExerciseAction.bind(null, exercise.id)} exercise={exercise} submitLabel="Uložiť zmeny" />
+      <VideoUploader userId={userId} exerciseId={exercise.id} hasVideo={exercise.has_video} />
     </>
   );
 }

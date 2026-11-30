@@ -3,8 +3,18 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { EXERCISE_FIELDS, ExerciseInputSchema, type ExerciseInput } from "@/lib/exercises/model";
+import { isOwnedVideoPath } from "@/lib/exercises/video";
 import { requireSession } from "@/lib/server/auth";
-import { createExercise, deleteExercise, updateExercise, type SaveExerciseResult } from "@/lib/server/exercises";
+import {
+  createExercise,
+  deleteExercise,
+  setExerciseVideo,
+  updateExercise,
+  type SaveExerciseResult,
+} from "@/lib/server/exercises";
+import { deleteVideo, videoExists } from "@/lib/server/videos";
+
+export type VideoActionResult = { ok: true } | { ok: false; error: string };
 
 export type ExerciseFormState =
   | {
@@ -63,10 +73,44 @@ export async function updateExerciseAction(
   return saveExercise(formData, (input) => updateExercise(id, input));
 }
 
+export async function attachVideoAction(exerciseId: string, pathname: string): Promise<VideoActionResult> {
+  const userId = await requireSession();
+  if (!isOwnedVideoPath(pathname, userId, exerciseId)) return { ok: false, error: "Neplatné video." };
+  try {
+    if (!(await videoExists(pathname))) return { ok: false, error: "Nahrané video sa nenašlo." };
+    const result = await setExerciseVideo(exerciseId, pathname);
+    if (result.status === "not_found") {
+      await deleteVideo(pathname);
+      return { ok: false, error: "Cvik už neexistuje." };
+    }
+    if (result.previous !== pathname) await deleteVideo(result.previous);
+  } catch (error) {
+    console.error("Attaching video failed:", error);
+    return { ok: false, error: "Video sa nepodarilo uložiť." };
+  }
+  revalidatePath("/cviky", "layout");
+  return { ok: true };
+}
+
+export async function removeVideoAction(exerciseId: string): Promise<VideoActionResult> {
+  await requireSession();
+  try {
+    const result = await setExerciseVideo(exerciseId, null);
+    if (result.status === "not_found") return { ok: false, error: "Cvik už neexistuje." };
+    await deleteVideo(result.previous);
+  } catch (error) {
+    console.error("Removing video failed:", error);
+    return { ok: false, error: "Video sa nepodarilo odstrániť." };
+  }
+  revalidatePath("/cviky", "layout");
+  return { ok: true };
+}
+
 export async function deleteExerciseAction(id: string): Promise<void> {
   await requireSession();
   try {
-    await deleteExercise(id);
+    const { videoPathname } = await deleteExercise(id);
+    await deleteVideo(videoPathname);
   } catch (error) {
     console.error("Deleting exercise failed:", error);
     throw new Error("Cvik sa nepodarilo vymazať.");

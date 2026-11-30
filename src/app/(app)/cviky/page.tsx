@@ -53,6 +53,18 @@ async function ExerciseList({ searchParams }: { searchParams: PageProps<"/cviky"
                 {exercise.description && (
                   <p className="line-clamp-4 whitespace-pre-line text-sm text-slate-600">{exercise.description}</p>
                 )}
+                {exercise.has_video && (
+                  <details className="text-sm">
+                    <summary className="cursor-pointer font-medium text-teal-800">Vlastné video</summary>
+                    <video
+                      src={`/api/cviky/${exercise.id}/video`}
+                      controls
+                      preload="none"
+                      playsInline
+                      className="mt-2 max-h-72 w-full rounded-lg bg-black"
+                    />
+                  </details>
+                )}
                 <div className="mt-auto flex flex-wrap gap-2 pt-2">
                   <a
                     href={exercise.video_url || youtubeSearchUrl(exercise.name)}
@@ -60,7 +72,7 @@ async function ExerciseList({ searchParams }: { searchParams: PageProps<"/cviky"
                     rel="noopener noreferrer"
                     className="btn-secondary px-3 py-1.5 text-sm"
                   >
-                    {exercise.video_url ? "Video" : "Hľadať video"}
+                    {exercise.video_url ? "Video (odkaz)" : "Hľadať video"}
                   </a>
                   <Link href={`/cviky/${exercise.id}/upravit`} className="btn-secondary px-3 py-1.5 text-sm">
                     Upraviť

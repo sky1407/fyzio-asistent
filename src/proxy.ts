@@ -3,8 +3,10 @@ import { SESSION_COOKIE, isValidSessionToken } from "@/lib/server/session-token"
 
 const LOGIN_PATH = "/prihlasenie";
 const PUBLIC_PATHS = new Set([LOGIN_PATH, "/registracia"]);
+const SELF_AUTHENTICATED_PATHS = new Set(["/api/cviky/video-upload"]);
 
 export function proxy(request: NextRequest) {
+  if (SELF_AUTHENTICATED_PATHS.has(request.nextUrl.pathname)) return NextResponse.next();
   let authenticated = false;
   try {
     authenticated = isValidSessionToken(request.cookies.get(SESSION_COOKIE)?.value);

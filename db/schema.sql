@@ -104,3 +104,5 @@ CREATE INDEX IF NOT EXISTS conversations_user_idx ON conversations (user_id, pat
 DROP INDEX IF EXISTS exercises_name_uq;
 
 CREATE UNIQUE INDEX IF NOT EXISTS exercises_user_name_uq ON exercises (user_id, lower(name));
+
+ALTER TABLE exercises ADD COLUMN IF NOT EXISTS video_pathname text CHECK (length(video_pathname) <= 500);

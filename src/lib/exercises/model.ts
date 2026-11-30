@@ -28,7 +28,7 @@ export const ExerciseInputSchema = z.object({
 
 export type ExerciseInput = z.infer<typeof ExerciseInputSchema>;
 
-export const ExerciseSchema = ExerciseInputSchema.extend({ id: z.uuid() });
+export const ExerciseSchema = ExerciseInputSchema.extend({ id: z.uuid(), has_video: z.boolean() });
 
 export type Exercise = z.infer<typeof ExerciseSchema>;
 
