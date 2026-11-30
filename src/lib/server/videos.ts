@@ -27,3 +27,7 @@ export async function deleteVideo(pathname: string | null): Promise<void> {
     console.error("Deleting video blob failed:", error);
   }
 }
+
+export function videosEnabled(): boolean {
+  return Boolean(process.env.BLOB_READ_WRITE_TOKEN);
+}
