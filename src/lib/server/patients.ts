@@ -1,5 +1,6 @@
 import "server-only";
 import * as z from "zod";
+import { patientKey } from "@/lib/patients/csv";
 import { PATIENT_FIELDS, PatientSchema, type Patient, type PatientInput } from "@/lib/patients/model";
 import { requireSession } from "./auth";
 import { getSql } from "./db";
@@ -79,4 +80,41 @@ export async function deletePatient(id: string): Promise<boolean> {
   if (!isUuid(id)) return false;
   const rows = IdRows.parse(await getSql().query("DELETE FROM patients WHERE id = $1 AND user_id = $2 RETURNING id", [id, userId]));
   return rows.length === 1;
+}
+
+export async function listAllPatients(): Promise<Patient[]> {
+  const userId = await requireSession();
+  return PatientRows.parse(
+    await getSql().query(
+      `SELECT id, ${COLUMNS} FROM patients WHERE user_id = $1 ORDER BY last_name, first_name`,
+      [userId],
+    ),
+  );
+}
+
+export type ImportResult = { imported: number; skippedDuplicates: number };
+
+export async function importPatients(inputs: PatientInput[]): Promise<ImportResult> {
+  const userId = await requireSession();
+  const sql = getSql();
+  const existing = z
+    .array(z.object({ first_name: z.string(), last_name: z.string(), birth_year: z.number().nullable() }))
+    .parse(await sql.query("SELECT first_name, last_name, birth_year FROM patients WHERE user_id = $1", [userId]));
+  const seen = new Set(existing.map(patientKey));
+  const fresh = inputs.filter((input) => {
+    const key = patientKey(input);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+
+  const placeholders = PATIENT_FIELDS.map((_, index) => `$${index + 2}`).join(", ");
+  const statement = `INSERT INTO patients (user_id, ${PATIENT_FIELDS.join(", ")}) VALUES ($1, ${placeholders})`;
+  for (let start = 0; start < fresh.length; start += 200) {
+    const batch = fresh.slice(start, start + 200);
+    await sql.transaction(
+      batch.map((input) => sql.query(statement, [userId, ...PATIENT_FIELDS.map((field) => input[field])])),
+    );
+  }
+  return { imported: fresh.length, skippedDuplicates: inputs.length - fresh.length };
 }

@@ -14,9 +14,14 @@ function PatientList({ patients, search }: { patients: Patient[]; search: string
     <>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">Pacienti</h1>
-        <Link href="/pacienti/novy" className="btn-primary">
-          + Nový pacient
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link href="/pacienti/import" className="btn-secondary">
+            Import / export
+          </Link>
+          <Link href="/pacienti/novy" className="btn-primary">
+            + Nový pacient
+          </Link>
+        </div>
       </div>
 
       <Form action="/" className="mb-4 flex gap-2" role="search">
