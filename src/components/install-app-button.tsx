@@ -19,7 +19,7 @@ function isIos(): boolean {
 
 const subscribeNothing = () => () => {};
 
-export function InstallAppButton({ className = "" }: { className?: string }) {
+export function InstallAppButton({ className = "", label = "Inštalovať aplikáciu" }: { className?: string; label?: string }) {
   const [promptEvent, setPromptEvent] = useState<BeforeInstallPromptEvent | null>(null);
   const [installed, setInstalled] = useState(false);
   const [showIosHint, setShowIosHint] = useState(false);
@@ -64,16 +64,16 @@ export function InstallAppButton({ className = "" }: { className?: string }) {
   };
 
   return (
-    <div className={className}>
+    <div className={`relative ${className}`}>
       <button
         type="button"
         onClick={install}
-        className="w-full rounded-lg border border-teal-700 px-3 py-2 text-sm font-medium text-teal-800 hover:bg-teal-50"
+        className="w-full whitespace-nowrap rounded-lg border border-teal-700 px-2.5 py-2 sm:px-3 text-sm font-medium text-teal-800 hover:bg-teal-50"
       >
-        Inštalovať aplikáciu
+        {label}
       </button>
       {showIosHint && (
-        <p className="mt-2 text-sm text-slate-600">
+        <p className="absolute right-0 top-full z-20 mt-2 w-64 rounded-lg bg-white p-3 text-sm text-slate-600 shadow-lg ring-1 ring-slate-200">
           V Safari ťuknite na ikonu Zdieľať a zvoľte <strong>Pridať na plochu</strong>.
         </p>
       )}
