@@ -1,7 +1,7 @@
 import "server-only";
 import type * as z from "zod";
 import type { Redactor } from "@/lib/ai/redact";
-import { AiError, type ChatTurn } from "./ai-common";
+import { AiError, type AgentTools, type ChatTurn } from "./ai-common";
 import { generateGeminiJson, streamGemini } from "./gemini";
 import { compatibleProviders, generateCompatibleJson, streamCompatible } from "./openai-compatible";
 
@@ -29,15 +29,16 @@ export async function streamChat(
   history: ChatTurn[],
   signal: AbortSignal,
   redact: Redactor,
+  agent: AgentTools | null = null,
 ): Promise<{ stream: ReadableStream<string>; provider: string }> {
   const safeInstruction = redact(systemInstruction);
   const safeHistory = history.map((turn) => ({ role: turn.role, content: redact(turn.content) }));
   const { value, provider } = await withFallback<ReadableStream<string>>(
     [
-      { provider: "Gemini", run: () => streamGemini(safeInstruction, safeHistory, signal) },
+      { provider: "Gemini", run: () => streamGemini(safeInstruction, safeHistory, signal, agent) },
       ...compatibleProviders().map((config) => ({
         provider: config.label,
-        run: () => streamCompatible(config, safeInstruction, safeHistory, signal),
+        run: () => streamCompatible(config, safeInstruction, safeHistory, signal, agent),
       })),
     ],
     signal,

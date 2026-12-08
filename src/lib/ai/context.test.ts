@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Patient } from "@/lib/patients/model";
-import { LIBRARY_LIMIT, buildLibraryContext, buildPatientContext, buildSystemInstruction } from "./context";
+import { buildPatientContext, buildSystemInstruction } from "./context";
 
 const patient: Patient = {
   id: "11111111-1111-4111-8111-111111111111",
@@ -63,20 +63,10 @@ describe("buildSystemInstruction", () => {
     expect(buildSystemInstruction(null)).toContain("nie je viazaný na konkrétneho pacienta");
   });
 
-  it("lists library exercises and omits the section when the library is empty", () => {
-    const withLibrary = buildSystemInstruction(patient, [
-      { name: "Mostík", target: "sedacie svaly" },
-      { name: "Plank", target: "" },
-    ]);
-    expect(withLibrary).toContain("## Knižnica cvikov terapeutky");
-    expect(withLibrary).toContain("- Mostík – sedacie svaly");
-    expect(withLibrary.endsWith("- Plank")).toBe(true);
-    expect(buildSystemInstruction(patient, [])).not.toContain("Knižnica cvikov");
-  });
-
-  it("limits the number of library exercises", () => {
-    const library = Array.from({ length: LIBRARY_LIMIT + 20 }, (_, index) => ({ name: `Cvik ${index}`, target: "" }));
-    const lines = (buildLibraryContext(library) ?? "").split("\n").filter((line) => line.startsWith("- "));
-    expect(lines).toHaveLength(LIBRARY_LIMIT);
+  it("tells the model to look up the library and plans through tools", () => {
+    const instruction = buildSystemInstruction(patient);
+    expect(instruction).toContain("## Nástroje");
+    expect(instruction).toContain("search_exercises");
+    expect(instruction).not.toContain("## Knižnica cvikov terapeutky");
   });
 });

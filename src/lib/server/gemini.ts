@@ -1,6 +1,15 @@
 import "server-only";
 import * as z from "zod";
-import { AiError, REQUEST_TIMEOUT_MS, errorKindFromStatus, type ChatTurn } from "./ai-common";
+import { MAX_TOOL_ROUNDS, type ToolCall } from "@/lib/ai/tools";
+import {
+  AiError,
+  REQUEST_TIMEOUT_MS,
+  errorKindFromStatus,
+  readTextChunks,
+  streamFromGenerator,
+  type AgentTools,
+  type ChatTurn,
+} from "./ai-common";
 
 const API_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 const FALLBACK_MODELS = ["gemini-2.5-flash", "gemini-3.5-flash-lite", "gemini-3.5-flash"];
@@ -8,15 +17,17 @@ const RETRYABLE_STATUSES = new Set([404, 429, 500, 503]);
 
 const ChunkSchema = z.object({
   candidates: z
-    .array(
-      z.object({
-        content: z
-          .object({ parts: z.array(z.object({ text: z.string().optional(), thought: z.boolean().optional() })).optional() })
-          .optional(),
-      }),
-    )
+    .array(z.object({ content: z.object({ parts: z.array(z.record(z.string(), z.unknown())).optional() }).optional() }))
     .optional(),
 });
+
+const PartSchema = z.object({
+  text: z.string().optional(),
+  thought: z.boolean().optional(),
+  functionCall: z.object({ id: z.string().optional(), name: z.string(), args: z.unknown().optional() }).optional(),
+});
+
+export type GeminiPart = z.infer<typeof PartSchema> & { raw: Record<string, unknown> };
 
 function thinkingConfig(model: string): Record<string, string | number> {
   return model.startsWith("gemini-2.5") ? { thinkingBudget: 0 } : { thinkingLevel: "low" };
@@ -27,13 +38,13 @@ function modelOrder(): string[] {
   return configured ? [configured, ...FALLBACK_MODELS.filter((model) => model !== configured)] : FALLBACK_MODELS;
 }
 
-export function createSseTextParser(): (chunk: string) => string[] {
+export function createSsePartParser(): (chunk: string) => GeminiPart[] {
   let buffer = "";
   return (chunk) => {
     buffer += chunk;
     const lines = buffer.split(/\r?\n/);
     buffer = lines.pop() ?? "";
-    const texts: string[] = [];
+    const parts: GeminiPart[] = [];
     for (const line of lines) {
       if (!line.startsWith("data:")) continue;
       let json: unknown;
@@ -44,12 +55,21 @@ export function createSseTextParser(): (chunk: string) => string[] {
       }
       const parsed = ChunkSchema.safeParse(json);
       if (!parsed.success) continue;
-      for (const part of parsed.data.candidates?.[0]?.content?.parts ?? []) {
-        if (part.text && !part.thought) texts.push(part.text);
+      for (const raw of parsed.data.candidates?.[0]?.content?.parts ?? []) {
+        const part = PartSchema.safeParse(raw);
+        if (part.success) parts.push({ ...part.data, raw });
       }
     }
-    return texts;
+    return parts;
   };
+}
+
+export function createSseTextParser(): (chunk: string) => string[] {
+  const parse = createSsePartParser();
+  return (chunk) =>
+    parse(chunk)
+      .filter((part) => part.text && !part.thought && !part.functionCall)
+      .map((part) => part.text ?? "");
 }
 
 type GeminiMethod = "streamGenerateContent?alt=sse" | "generateContent";
@@ -87,31 +107,73 @@ async function requestWithFallback(
   throw new AiError(errorKindFromStatus(lastStatus), `Gemini request failed with HTTP ${lastStatus}`);
 }
 
+export function toolDeclarations(agent: AgentTools | null, allowCalls: boolean): object {
+  if (!agent || agent.tools.length === 0) return {};
+  return {
+    tools: [
+      {
+        functionDeclarations: agent.tools.map((tool) => ({
+          name: tool.name,
+          description: tool.description,
+          parametersJsonSchema: tool.parameters,
+        })),
+      },
+    ],
+    toolConfig: { functionCallingConfig: { mode: allowCalls ? "AUTO" : "NONE" } },
+  };
+}
+
 export async function streamGemini(
   systemInstruction: string,
   history: ChatTurn[],
   signal: AbortSignal,
+  agent: AgentTools | null = null,
 ): Promise<ReadableStream<string>> {
-  const contents = history.map((turn) => ({ role: turn.role, parts: [{ text: turn.content }] }));
-  const response = await requestWithFallback(
-    "streamGenerateContent?alt=sse",
-    (model) => ({
-      systemInstruction: { parts: [{ text: systemInstruction }] },
-      contents,
-      generationConfig: { temperature: 0.7, maxOutputTokens: 8192, thinkingConfig: thinkingConfig(model) },
-    }),
-    signal,
-  );
-  if (!response.body) throw new AiError("failed", "Gemini returned an empty body");
+  const contents: object[] = history.map((turn) => ({ role: turn.role, parts: [{ text: turn.content }] }));
+  const open = (allowCalls: boolean) =>
+    requestWithFallback(
+      "streamGenerateContent?alt=sse",
+      (model) => ({
+        systemInstruction: { parts: [{ text: systemInstruction }] },
+        contents,
+        ...toolDeclarations(agent, allowCalls),
+        generationConfig: { temperature: 0.7, maxOutputTokens: 8192, thinkingConfig: thinkingConfig(model) },
+      }),
+      signal,
+    );
 
-  const parse = createSseTextParser();
-  return response.body.pipeThrough(new TextDecoderStream()).pipeThrough(
-    new TransformStream<string, string>({
-      transform(chunk, controller) {
-        for (const text of parse(chunk)) controller.enqueue(text);
-      },
-    }),
-  );
+  async function* run(response: Response): AsyncGenerator<string> {
+    for (let round = 1; ; round++) {
+      if (!response.body) throw new AiError("failed", "Gemini returned an empty body");
+      const parse = createSsePartParser();
+      const modelParts: Record<string, unknown>[] = [];
+      const calls: { call: ToolCall; modelId?: string }[] = [];
+      for await (const chunk of readTextChunks(response.body)) {
+        for (const part of parse(chunk)) {
+          modelParts.push(part.raw);
+          if (part.functionCall) {
+            const { id, name, args } = part.functionCall;
+            calls.push({ call: { id: id ?? `call_${calls.length}`, name, args }, modelId: id });
+          } else if (part.text && !part.thought) {
+            yield part.text;
+          }
+        }
+      }
+      if (calls.length === 0 || !agent) return;
+
+      const results = await Promise.all(calls.map(({ call }) => agent.execute(call)));
+      contents.push({ role: "model", parts: modelParts });
+      contents.push({
+        role: "user",
+        parts: calls.map(({ call, modelId }, index) => ({
+          functionResponse: { ...(modelId ? { id: modelId } : {}), name: call.name, response: { result: results[index] } },
+        })),
+      });
+      response = await open(round < MAX_TOOL_ROUNDS);
+    }
+  }
+
+  return streamFromGenerator(run(await open(true)));
 }
 
 const JsonEnvelopeSchema = z.object({

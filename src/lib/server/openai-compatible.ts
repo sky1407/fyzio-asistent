@@ -1,6 +1,15 @@
 import "server-only";
 import * as z from "zod";
-import { AiError, REQUEST_TIMEOUT_MS, errorKindFromStatus, type ChatTurn } from "./ai-common";
+import { MAX_TOOL_ROUNDS, parseArguments } from "@/lib/ai/tools";
+import {
+  AiError,
+  REQUEST_TIMEOUT_MS,
+  errorKindFromStatus,
+  readTextChunks,
+  streamFromGenerator,
+  type AgentTools,
+  type ChatTurn,
+} from "./ai-common";
 
 export type CompatibleProvider = {
   label: string;
@@ -28,17 +37,31 @@ export function compatibleProviders(env: Env = process.env): CompatibleProvider[
   return providers;
 }
 
-const DeltaChunkSchema = z.object({
-  choices: z.array(z.object({ delta: z.object({ content: z.string().nullish() }).nullish() })).optional(),
+const ToolCallDeltaSchema = z.object({
+  index: z.number().int().min(0),
+  id: z.string().nullish(),
+  function: z.object({ name: z.string().nullish(), arguments: z.string().nullish() }).nullish(),
 });
 
-export function createChatCompletionSseParser(): (chunk: string) => string[] {
+const DeltaChunkSchema = z.object({
+  choices: z
+    .array(
+      z.object({
+        delta: z.object({ content: z.string().nullish(), tool_calls: z.array(ToolCallDeltaSchema).nullish() }).nullish(),
+      }),
+    )
+    .optional(),
+});
+
+export type CompatibleDelta = { text: string | null; toolCalls: z.infer<typeof ToolCallDeltaSchema>[] };
+
+export function createChatCompletionDeltaParser(): (chunk: string) => CompatibleDelta[] {
   let buffer = "";
   return (chunk) => {
     buffer += chunk;
     const lines = buffer.split(/\r?\n/);
     buffer = lines.pop() ?? "";
-    const texts: string[] = [];
+    const deltas: CompatibleDelta[] = [];
     for (const line of lines) {
       if (!line.startsWith("data:")) continue;
       const payload = line.slice(5).trim();
@@ -50,11 +73,27 @@ export function createChatCompletionSseParser(): (chunk: string) => string[] {
         continue;
       }
       const parsed = DeltaChunkSchema.safeParse(json);
-      const content = parsed.success ? parsed.data.choices?.[0]?.delta?.content : null;
-      if (content) texts.push(content);
+      const delta = parsed.success ? parsed.data.choices?.[0]?.delta : null;
+      if (delta) deltas.push({ text: delta.content || null, toolCalls: delta.tool_calls ?? [] });
     }
-    return texts;
+    return deltas;
   };
+}
+
+export function createChatCompletionSseParser(): (chunk: string) => string[] {
+  const parse = createChatCompletionDeltaParser();
+  return (chunk) => parse(chunk).flatMap((delta) => (delta.text ? [delta.text] : []));
+}
+
+type PendingCall = { id: string; name: string; arguments: string };
+
+export function mergeToolCallDeltas(pending: PendingCall[], deltas: CompatibleDelta["toolCalls"]): void {
+  for (const delta of deltas) {
+    const call = (pending[delta.index] ??= { id: "", name: "", arguments: "" });
+    if (delta.id) call.id = delta.id;
+    if (delta.function?.name) call.name += delta.function.name;
+    if (delta.function?.arguments) call.arguments += delta.function.arguments;
+  }
 }
 
 export function toStrictJsonSchema(schema: unknown): unknown {
@@ -103,27 +142,67 @@ async function request(provider: CompatibleProvider, body: object, signal: Abort
   return response;
 }
 
+function toolOptions(agent: AgentTools | null, allowCalls: boolean): object {
+  if (!agent || agent.tools.length === 0) return {};
+  return {
+    tools: agent.tools.map((tool) => ({ type: "function", function: tool })),
+    tool_choice: allowCalls ? "auto" : "none",
+  };
+}
+
 export async function streamCompatible(
   provider: CompatibleProvider,
   system: string,
   history: ChatTurn[],
   signal: AbortSignal,
+  agent: AgentTools | null = null,
 ): Promise<ReadableStream<string>> {
-  const response = await request(
-    provider,
-    { messages: toMessages(system, history), stream: true, temperature: 0.7, max_completion_tokens: 8192 },
-    signal,
-  );
-  if (!response.body) throw new AiError("failed", `${provider.label} returned an empty body`);
+  const messages: object[] = toMessages(system, history);
+  const open = (allowCalls: boolean) =>
+    request(
+      provider,
+      { messages, stream: true, temperature: 0.7, max_completion_tokens: 8192, ...toolOptions(agent, allowCalls) },
+      signal,
+    );
 
-  const parse = createChatCompletionSseParser();
-  return response.body.pipeThrough(new TextDecoderStream()).pipeThrough(
-    new TransformStream<string, string>({
-      transform(chunk, controller) {
-        for (const text of parse(chunk)) controller.enqueue(text);
-      },
-    }),
-  );
+  async function* run(response: Response): AsyncGenerator<string> {
+    for (let round = 1; ; round++) {
+      if (!response.body) throw new AiError("failed", `${provider.label} returned an empty body`);
+      const parse = createChatCompletionDeltaParser();
+      const pending: PendingCall[] = [];
+      let text = "";
+      for await (const chunk of readTextChunks(response.body)) {
+        for (const delta of parse(chunk)) {
+          mergeToolCallDeltas(pending, delta.toolCalls);
+          if (delta.text) {
+            text += delta.text;
+            yield delta.text;
+          }
+        }
+      }
+      const calls = pending
+        .filter((call) => call.name)
+        .map((call, index) => ({ ...call, id: call.id || `call_${round}_${index}` }));
+      if (calls.length === 0 || !agent) return;
+
+      const results = await Promise.all(
+        calls.map((call) => agent.execute({ id: call.id, name: call.name, args: parseArguments(call.arguments) })),
+      );
+      messages.push({
+        role: "assistant",
+        content: text || null,
+        tool_calls: calls.map((call) => ({
+          id: call.id,
+          type: "function",
+          function: { name: call.name, arguments: call.arguments || "{}" },
+        })),
+      });
+      calls.forEach((call, index) => messages.push({ role: "tool", tool_call_id: call.id, content: results[index] }));
+      response = await open(round < MAX_TOOL_ROUNDS);
+    }
+  }
+
+  return streamFromGenerator(run(await open(true)));
 }
 
 const CompletionSchema = z.object({

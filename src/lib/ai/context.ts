@@ -1,4 +1,5 @@
 import { ACTIVITY_LEVELS, SEXES, WORK_TYPES, ageFromBirthYear, bmi, bmiCategory, type Patient } from "@/lib/patients/model";
+import { TOOLS_PROMPT } from "./tools";
 
 export const SYSTEM_PROMPT = `Si AI asistent fyzioterapeutky, ktorá je zároveň fitness trénerka. Pomáhaš jej analyzovať stav pacientov a pripravovať rehabilitačné plány, tréningy a odporúčania pre stravu.
 
@@ -54,23 +55,9 @@ export type LibraryExercise = { name: string; target: string };
 
 export const LIBRARY_LIMIT = 150;
 
-export function buildLibraryContext(library: LibraryExercise[]): string | null {
-  if (library.length === 0) return null;
-  const lines = library
-    .slice(0, LIBRARY_LIMIT)
-    .map((exercise) => `- ${exercise.name}${exercise.target ? ` – ${exercise.target}` : ""}`);
-  return `## Knižnica cvikov terapeutky
-Ak sa cvik z knižnice hodí pre pacienta, uprednostni ho a použi presne tento názov. Ďalšie cviky navrhni, iba ak v knižnici chýba vhodný.
-${lines.join("\n")}`;
-}
-
-export function buildSystemInstruction(
-  patient: Patient | null,
-  library: LibraryExercise[] = [],
-  now: Date = new Date(),
-): string {
+export function buildSystemInstruction(patient: Patient | null, now: Date = new Date()): string {
   const context = patient
     ? buildPatientContext(patient, now)
     : "Tento rozhovor nie je viazaný na konkrétneho pacienta. Odpovedaj všeobecne.";
-  return [SYSTEM_PROMPT, context, buildLibraryContext(library)].filter(Boolean).join("\n\n");
+  return [SYSTEM_PROMPT, context, TOOLS_PROMPT].join("\n\n");
 }

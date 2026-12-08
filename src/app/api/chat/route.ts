@@ -2,6 +2,7 @@ import { after } from "next/server";
 import * as z from "zod";
 import { CONTINUE_PROMPT, buildSystemInstruction } from "@/lib/ai/context";
 import { buildRedactor } from "@/lib/ai/redact";
+import { toolsFor } from "@/lib/ai/tools";
 import type { Patient } from "@/lib/patients/model";
 import { hasSession } from "@/lib/server/auth";
 import {
@@ -13,7 +14,7 @@ import {
   recentTurns,
   type AnswerWriter,
 } from "@/lib/server/conversations";
-import { listLibraryForAi } from "@/lib/server/exercises";
+import { createToolExecutor } from "@/lib/server/agent-tools";
 import { AI_ERROR_RESPONSES, AiError, type ChatTurn } from "@/lib/server/ai-common";
 import { streamChat } from "@/lib/server/llm";
 import { getPatient } from "@/lib/server/patients";
@@ -114,9 +115,10 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   try {
-    const [{ patient, turns, commit }, library] = await Promise.all([prepare(body), listLibraryForAi()]);
+    const { patient, turns, commit } = await prepare(body);
     const redact = buildRedactor(patient ? [patient.first_name, patient.last_name] : []);
-    const { stream, provider } = await streamChat(buildSystemInstruction(patient, library), turns, request.signal, redact);
+    const agent = { tools: toolsFor(patient !== null), execute: createToolExecutor(patient, redact) };
+    const { stream, provider } = await streamChat(buildSystemInstruction(patient), turns, request.signal, redact, agent);
     const { conversationId, save } = await commit();
 
     let answer = "";
